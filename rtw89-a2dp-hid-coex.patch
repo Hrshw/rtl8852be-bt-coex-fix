@@ -1,0 +1,110 @@
+diff --git a/coex.c b/coex.c
+index 61e8b60..18f54cf 100644
+--- a/coex.c
++++ b/coex.c
+@@ -4,6 +4,28 @@
+ 
+ #include "chan.h"
+ #include "coex.h"
++#include <linux/moduleparam.h>
++
++static unsigned int btc_a2dp_policy = 2;
++module_param(btc_a2dp_policy, uint, 0644);
++MODULE_PARM_DESC(btc_a2dp_policy, "A2DP/HID policy: 0=PAUTO, 1=AUTO, 2=OFF_BWB0, 3=OFF_BWB1, 4=OFF_EQ0, 5=OFF_EQ1, 6=OFF_BWB3");
++
++static unsigned int btc_a2dp_hid_w1 = 45;
++module_param(btc_a2dp_hid_w1, uint, 0644);
++MODULE_PARM_DESC(btc_a2dp_hid_w1, "Wi-Fi W1 slot duration in ms for A2DP/HID (stock 20)");
++
++static unsigned int btc_a2dp_hid_b1 = 250;
++module_param(btc_a2dp_hid_b1, uint, 0644);
++MODULE_PARM_DESC(btc_a2dp_hid_b1, "Max BT B1 slot duration in ms for A2DP/HID (stock 250)");
++
++static unsigned int btc_tx_limit_us = 3000;
++module_param(btc_tx_limit_us, uint, 0644);
++MODULE_PARM_DESC(btc_tx_limit_us, "Wi-Fi TX time limit in us when BT HID active (0=stock)");
++
++static unsigned int btc_tx_retry_max = 16;
++module_param(btc_tx_retry_max, uint, 0644);
++MODULE_PARM_DESC(btc_tx_retry_max, "Wi-Fi TX retry limit when BT HID active (0=stock)");
++
+ #include "debug.h"
+ #include "fw.h"
+ #include "mac.h"
+@@ -6216,6 +6238,26 @@ static void _action_bt_hid(struct rtw89_dev *rtwdev)
+ 	_set_policy(rtwdev, policy_type, BTC_ACT_BT_HID);
+ }
+ 
++static u16 _btc_select_a2dp_policy(void)
++{
++	switch (btc_a2dp_policy) {
++	case 1:
++		return BTC_CXP_AUTO_TDW1B1;
++	case 2:
++		return BTC_CXP_OFF_BWB0;
++	case 3:
++		return BTC_CXP_OFF_BWB1;
++	case 4:
++		return BTC_CXP_OFF_EQ0;
++	case 5:
++		return BTC_CXP_OFF_EQ1;
++	case 6:
++		return BTC_CXP_OFF_BWB3;
++	default:
++		return BTC_CXP_PAUTO_TDW1B1;
++	}
++}
++
+ static void _action_bt_a2dp(struct rtw89_dev *rtwdev)
+ {
+ 	struct rtw89_btc *btc = &rtwdev->btc;
+@@ -6223,12 +6265,12 @@ static void _action_bt_a2dp(struct rtw89_dev *rtwdev)
+ 
+ 	_set_ant(rtwdev, NM_EXEC, BTC_PHY_ALL, BTC_ANT_W2G);
+ 
+-	dm->slot_dur[CXST_W1] = 20;
+-	dm->slot_dur[CXST_B1] = BTC_B1_MAX;
++	dm->slot_dur[CXST_W1] = btc_a2dp_hid_w1 < 10 ? 10 : (btc_a2dp_hid_w1 > 100 ? 100 : btc_a2dp_hid_w1);
++	dm->slot_dur[CXST_B1] = btc_a2dp_hid_b1 < 20 ? 20 : (btc_a2dp_hid_b1 > BTC_B1_MAX ? BTC_B1_MAX : btc_a2dp_hid_b1);
+ 
+ 	switch (btc->cx.state_map) {
+ 	case BTC_WBUSY_BNOSCAN: /* wl-busy + bt-A2DP */
+-		_set_policy(rtwdev, BTC_CXP_PAUTO_TDW1B1, BTC_ACT_BT_A2DP);
++		_set_policy(rtwdev, _btc_select_a2dp_policy(), BTC_ACT_BT_A2DP);
+ 		break;
+ 	case BTC_WBUSY_BSCAN: /* wl-busy + bt-inq + bt-A2DP */
+ 		_set_policy(rtwdev, BTC_CXP_PAUTO2_TD3050, BTC_ACT_BT_A2DP);
+@@ -6324,13 +6366,13 @@ static void _action_bt_a2dp_hid(struct rtw89_dev *rtwdev)
+ 
+ 	_set_ant(rtwdev, NM_EXEC, BTC_PHY_ALL, BTC_ANT_W2G);
+ 
+-	dm->slot_dur[CXST_W1] = 20;
+-	dm->slot_dur[CXST_B1] = BTC_B1_MAX;
++	dm->slot_dur[CXST_W1] = btc_a2dp_hid_w1 < 10 ? 10 : (btc_a2dp_hid_w1 > 100 ? 100 : btc_a2dp_hid_w1);
++	dm->slot_dur[CXST_B1] = btc_a2dp_hid_b1 < 20 ? 20 : (btc_a2dp_hid_b1 > BTC_B1_MAX ? BTC_B1_MAX : btc_a2dp_hid_b1);
+ 
+ 	switch (btc->cx.state_map) {
+ 	case BTC_WBUSY_BNOSCAN: /* wl-busy + bt-A2DP+HID */
+ 	case BTC_WIDLE:  /* wl-idle + bt-A2DP */
+-		_set_policy(rtwdev, BTC_CXP_PAUTO_TDW1B1, BTC_ACT_BT_A2DP_HID);
++		_set_policy(rtwdev, _btc_select_a2dp_policy(), BTC_ACT_BT_A2DP_HID);
+ 		break;
+ 	case BTC_WBUSY_BSCAN: /* wl-busy + bt-inq + bt-A2DP+HID */
+ 		_set_policy(rtwdev, BTC_CXP_PAUTO2_TD3070, BTC_ACT_BT_A2DP_HID);
+@@ -6775,12 +6817,12 @@ static void _set_wl_tx_limit(struct rtw89_dev *rtwdev)
+ 		tx_retry = BTC_MAX_TX_RETRY_DEF;
+ 	} else if ((hfp->exist && hid->exist) || hid->pair_cnt > 1) {
+ 		enable = 1;
+-		tx_time = BTC_MAX_TX_TIME_L2;
+-		tx_retry = BTC_MAX_TX_RETRY_L1;
++		tx_time = btc_tx_limit_us ? btc_tx_limit_us : BTC_MAX_TX_TIME_L2;
++		tx_retry = btc_tx_retry_max ? (u8)btc_tx_retry_max : BTC_MAX_TX_RETRY_L1;
+ 	} else if (hfp->exist || hid->exist) {
+ 		enable = 1;
+-		tx_time = BTC_MAX_TX_TIME_L3;
+-		tx_retry = BTC_MAX_TX_RETRY_L1;
++		tx_time = btc_tx_limit_us ? btc_tx_limit_us : BTC_MAX_TX_TIME_L3;
++		tx_retry = btc_tx_retry_max ? (u8)btc_tx_retry_max : BTC_MAX_TX_RETRY_L1;
+ 	} else {
+ 		enable = 0;
+ 		tx_time = BTC_MAX_TX_TIME_DEF;
